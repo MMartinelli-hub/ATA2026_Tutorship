@@ -1,0 +1,5 @@
+{
+    "top_k": 10,
+    "retriever_recall_at_k": 0.8480761602538676,
+    "linking_accuracy": 0.721539071796906
+}

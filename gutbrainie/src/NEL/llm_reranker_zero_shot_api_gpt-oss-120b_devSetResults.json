@@ -1,0 +1,18 @@
+{
+    "retriever": {
+        "macro-precision": 0.6720072683511309,
+        "macro-recall": 0.6720072683511309,
+        "macro-f1": 0.6720072683011309,
+        "micro-precision": 0.7215390717968774,
+        "micro-recall": 0.7215390717968774,
+        "micro-f1": 0.7215390717468774
+    },
+    "llm_zero_shot_api": {
+        "macro-precision": 0.663496402017797,
+        "macro-recall": 0.663496402017797,
+        "macro-f1": 0.663496401967797,
+        "micro-precision": 0.7124157080523319,
+        "micro-recall": 0.7124157080523319,
+        "micro-f1": 0.7124157080023318
+    }
+}

@@ -1,27 +1,17 @@
+#%%
 import json
 
 # DEFINE HERE THE PATH(S) TO YOUR PREDICTIONS
-#PREDICTIONS_PATH_6_1 = 'predictions/vanilla_re_predictions_eval_format.json'
-#PREDICTIONS_PATH_6_2 = 'predictions/vanilla_re_predictions_eval_format.json'
-#PREDICTIONS_PATH_6_3 = 'predictions/vanilla_re_predictions_eval_format.json'
-#PREDICTIONS_PATH_6_4 = 'predictions/vanilla_re_predictions_eval_format.json'
-
-#PREDICTIONS_PATH_6_1 = 'predictions/bert_re_predictions_eval_format.json'
-#PREDICTIONS_PATH_6_2 = 'predictions/bert_re_predictions_eval_format.json'
-#PREDICTIONS_PATH_6_3 = 'predictions/bert_re_predictions_eval_format.json'
-#PREDICTIONS_PATH_6_4 = 'predictions/bert_re_predictions_eval_format.json'
-
-PREDICTIONS_PATH_6_1 = 'predictions/rebel_finetuned_predictions_eval_format.json'
-PREDICTIONS_PATH_6_2 = 'predictions/rebel_finetuned_predictions_eval_format.json'
-PREDICTIONS_PATH_6_3 = 'predictions/rebel_finetuned_predictions_eval_format.json'
-PREDICTIONS_PATH_6_4 = 'predictions/rebel_finetuned_predictions_eval_format.json'
-
+PREDICTIONS_PATH_NER = 'teamID_NER_runID_systemDesc.json'
+PREDICTIONS_PATH_NERD = 'teamID_NERD_runID_systemDesc.json'
+PREDICTIONS_PATH_MENTION_LEVEL_RE = 'teamID_MENTION_LEVEL_RE_runID_systemDesc.json'
+PREDICTIONS_PATH_CONCEPT_LEVEL_RE = 'teamID_CONCEPT_LEVEL_RE_runID_systemDesc.json'
 
 # DEFINE HERE FOR WHICH SUBTASK(S) YOU WANT TO EVAL YOUR PREDICTIONS
-eval_6_1_NER = True
-eval_6_2_binary_tag_RE = True
-eval_6_3_ternary_tag_RE = True
-eval_6_4_ternary_mention_RE = True
+EVAL_NER = True
+EVAL_NERD = True
+EVAL_MENTION_LEVEL_RE = True
+EVAL_CONCEPT_LEVEL_RE = True
 
 GROUND_TRUTH_PATH = "../data/Annotations/Dev/json_format/dev.json"
 try:
@@ -166,7 +156,7 @@ def remove_overlapping_entities(predictions: dict) -> None:
         #print("=== No overlapping entity found ===")
         pass
 
-def eval_submission_6_1_NER(path):
+def eval_submission_NER(path):
     try:
         with open(path, 'r', encoding='utf-8') as file:
             predictions = json.load(file)
@@ -251,98 +241,82 @@ def eval_submission_6_1_NER(path):
 
     return precision, recall, f1, micro_precision, micro_recall, micro_f1
 
-
-
-def remove_duplicated_binary_tag_relations(predictions: dict) -> None:
-    removed_count = 0
-    for pmid in list(predictions.keys()):
-        seen = set()
-        deduped = []
-        for rel in predictions[pmid]["binary_tag_based_relations"]:
-            key = (rel["subject_label"], rel["object_label"])
-            if key not in seen:
-                seen.add(key)
-                deduped.append(rel)
-            else:
-                removed_count += 1
-        predictions[pmid]["binary_tag_based_relations"] = deduped
-    
-    if removed_count > 0:
-        print(f"=== Removed {removed_count} duplicated binary tag-based relations from predictions ===")
-    else:
-        #print("=== No duplicated binary tag-based relations found in predictions ===")
-        pass
-
-def eval_submission_6_2_binary_tag_RE(path):
+def eval_submission_NERD(path):
     try:
         with open(path, 'r', encoding='utf-8') as file:
             predictions = json.load(file)
     except OSError:
         raise OSError(f'Error in opening the specified json file: {path}')
 
-    # Remove duplicated binary tag-based relations
-    remove_duplicated_binary_tag_relations(predictions)
-
-    ground_truth_binary_tag_RE = dict()
-    count_annotated_relations_per_label = {}
-
-    for pmid, article in ground_truth.items():
-        if pmid not in ground_truth_binary_tag_RE:
-            ground_truth_binary_tag_RE[pmid] = []
-        for relation in article['binary_tag_based_relations']:
-            subject_label = str(relation["subject_label"])
-            object_label = str(relation["object_label"]) 
-
-            label = (subject_label, object_label)
-            ground_truth_binary_tag_RE[pmid].append(label)
-
-            if label not in count_annotated_relations_per_label:
-                count_annotated_relations_per_label[label] = 0
-            count_annotated_relations_per_label[label] += 1
+    # Remove duplicated and overlapping entities
+    remove_duplicated_entities(predictions)
+    remove_overlapping_entities(predictions)
     
-    count_predicted_relations_per_label = {label: 0 for label in list(count_annotated_relations_per_label.keys())}
-    count_true_positives_per_label = {label: 0 for label in list(count_annotated_relations_per_label.keys())}
+    ground_truth_NERD = dict()
+    count_annotated_entities_per_label = {}
+    
+    for pmid, article in ground_truth.items():
+        if pmid not in ground_truth_NERD:
+            ground_truth_NERD[pmid] = []
+        for entity in article['entities']:
+            start_idx = int(entity["start_idx"])
+            end_idx = int(entity["end_idx"])
+            location = str(entity["location"])
+            text_span = str(entity["text_span"])
+            label = str(entity["label"]) 
+            uri = str(entity["uri"])
+
+            entry = (start_idx, end_idx, location, text_span, label, uri)
+            ground_truth_NERD[pmid].append(entry)
+            
+            if label not in count_annotated_entities_per_label:
+                count_annotated_entities_per_label[label] = 0
+            count_annotated_entities_per_label[label] += 1
+
+    count_predicted_entities_per_label = {label: 0 for label in list(count_annotated_entities_per_label.keys())}
+    count_true_positives_per_label = {label: 0 for label in list(count_annotated_entities_per_label.keys())}
 
     for pmid in predictions.keys():
         try:
-            relations = predictions[pmid]['binary_tag_based_relations']
+            entities = predictions[pmid]['entities']
         except KeyError:
-            raise KeyError(f'{pmid} - Not able to find field \"binary_tag_based_relations\" within article')
+            raise KeyError(f'{pmid} - Not able to find field \"entities\" within article')
         
-        for relation in relations:
+        for entity in entities:
             try:
-                subject_label = str(relation["subject_label"])
-                object_label = str(relation["object_label"]) 
+                start_idx = int(entity["start_idx"])
+                end_idx = int(entity["end_idx"])
+                location = str(entity["location"])
+                text_span = str(entity["text_span"])
+                label = str(entity["label"]) 
+                uri = str(entity["uri"])
             except KeyError:
-                raise KeyError(f'{pmid} - Not able to find one or more of the expected fields for relation: {relation}')
+                raise KeyError(f'{pmid} - Not able to find one or more of the expected fields for entity: {entity}')
             
-            if subject_label not in LEGAL_ENTITY_LABELS:
-                raise NameError(f'{pmid} - Illegal subject entity label {subject_label} for relation: {relation}')
-            
-            if object_label not in LEGAL_ENTITY_LABELS:
-                raise NameError(f'{pmid} - Illegal object entity label {object_label} for relation: {relation}')
+            if label not in LEGAL_ENTITY_LABELS:
+                raise NameError(f'{pmid} - Illegal label {label} for entity: {entity}')
 
-            label = (subject_label, object_label)
-            if label in count_predicted_relations_per_label:
-                count_predicted_relations_per_label[label] += 1
+            if label in count_predicted_entities_per_label:
+                count_predicted_entities_per_label[label] += 1
 
-            if label in ground_truth_binary_tag_RE[pmid]:
+            entry = (start_idx, end_idx, location, text_span, label, uri)
+            if entry in ground_truth_NERD[pmid]:
                 count_true_positives_per_label[label] += 1
 
-    count_annotated_relations = sum(count_annotated_relations_per_label[label] for label in list(count_annotated_relations_per_label.keys()))
-    count_predicted_relations = sum(count_predicted_relations_per_label[label] for label in list(count_annotated_relations_per_label.keys()))
-    count_true_positives = sum(count_true_positives_per_label[label] for label in list(count_annotated_relations_per_label.keys()))
+    count_annotated_entities = sum(count_annotated_entities_per_label[label] for label in list(count_annotated_entities_per_label.keys()))
+    count_predicted_entities = sum(count_predicted_entities_per_label[label] for label in list(count_annotated_entities_per_label.keys()))
+    count_true_positives = sum(count_true_positives_per_label[label] for label in list(count_annotated_entities_per_label.keys()))
 
-    micro_precision = count_true_positives / (count_predicted_relations + 1e-10)
-    micro_recall = count_true_positives / (count_annotated_relations + 1e-10)
+    micro_precision = count_true_positives / (count_predicted_entities + 1e-10)
+    micro_recall = count_true_positives / (count_annotated_entities + 1e-10)
     micro_f1 = 2 * ((micro_precision * micro_recall) / (micro_precision + micro_recall + 1e-10))
 
     precision, recall, f1 = 0, 0, 0
     n = 0
-    for label in list(count_annotated_relations_per_label.keys()):
+    for label in list(count_annotated_entities_per_label.keys()):
         n += 1
-        current_precision = count_true_positives_per_label[label] / (count_predicted_relations_per_label[label] + 1e-10) 
-        current_recall = count_true_positives_per_label[label] / (count_annotated_relations_per_label[label] + 1e-10) 
+        current_precision = count_true_positives_per_label[label] / (count_predicted_entities_per_label[label] + 1e-10) 
+        current_recall = count_true_positives_per_label[label] / (count_annotated_entities_per_label[label] + 1e-10) 
         
         precision += current_precision
         recall += current_recall
@@ -355,152 +329,43 @@ def eval_submission_6_2_binary_tag_RE(path):
     return precision, recall, f1, micro_precision, micro_recall, micro_f1
 
 
-
-def remove_duplicated_ternary_tag_relations(predictions: dict) -> None:
+def remove_duplicated_mention_level_relations(predictions: dict) -> None:
     removed_count = 0
     for pmid in list(predictions.keys()):
         seen = set()
         deduped = []
-        for rel in predictions[pmid]["ternary_tag_based_relations"]:
-            key = (rel["subject_label"], rel["predicate"], rel["object_label"])
-            if key not in seen:
-                seen.add(key)
-                deduped.append(rel)
-            else:
-                removed_count += 1
-        predictions[pmid]["ternary_tag_based_relations"] = deduped
-    
-    if removed_count > 0:
-        print(f"=== Removed {removed_count} duplicated ternary tag-based relations from predictions ===")
-    else:
-        #print("=== No duplicated ternary tag-based relations found in predictions ===")
-        pass
-
-def eval_submission_6_3_ternary_tag_RE(path):
-    try:
-        with open(path, 'r', encoding='utf-8') as file:
-            predictions = json.load(file)
-    except OSError:
-        raise OSError(f'Error in opening the specified json file: {path}')
-
-    # Remove duplicated ternary tag-based relations
-    remove_duplicated_ternary_tag_relations(predictions)
-    
-    ground_truth_ternary_tag_RE = dict()
-    count_annotated_relations_per_label = {}
-
-    for pmid, article in ground_truth.items():
-        if pmid not in ground_truth_ternary_tag_RE:
-            ground_truth_ternary_tag_RE[pmid] = []
-        for relation in article['ternary_tag_based_relations']:
-            subject_label = str(relation["subject_label"])
-            predicate = str(relation["predicate"])
-            object_label = str(relation["object_label"]) 
-            
-            label = (subject_label, predicate, object_label)
-            ground_truth_ternary_tag_RE[pmid].append(label)
-
-            if label not in count_annotated_relations_per_label:
-                count_annotated_relations_per_label[label] = 0
-            count_annotated_relations_per_label[label] += 1
-
-    count_predicted_relations_per_label = {label: 0 for label in list(count_annotated_relations_per_label.keys())}
-    count_true_positives_per_label = {label: 0 for label in list(count_annotated_relations_per_label.keys())}
-
-    for pmid in predictions.keys():
-        try:
-            relations = predictions[pmid]['ternary_tag_based_relations']
-        except KeyError:
-            raise KeyError(f'{pmid} - Not able to find field \"ternary_tag_based_relations\" within article')
-        
-        for relation in relations:            
-            try:
-                subject_label = str(relation["subject_label"])
-                predicate = str(relation["predicate"])
-                object_label = str(relation["object_label"]) 
-            except KeyError:
-                raise KeyError(f'{pmid} - Not able to find one or more of the expected fields for relation: {relation}')
-            
-            if subject_label not in LEGAL_ENTITY_LABELS:
-                raise NameError(f'{pmid} - Illegal subject entity label {subject_label} for relation: {relation}')
-            
-            if object_label not in LEGAL_ENTITY_LABELS:
-                raise NameError(f'{pmid} - Illegal object entity label {object_label} for relation: {relation}')
-            
-            if predicate not in LEGAL_RELATION_LABELS:
-                raise NameError(f'{pmid} - Illegal predicate {predicate} for relation: {relation}')
-
-            label = (subject_label, predicate, object_label)
-            if label in count_predicted_relations_per_label:
-                count_predicted_relations_per_label[label] += 1
-
-            if label in ground_truth_ternary_tag_RE[pmid]:
-                count_true_positives_per_label[label] += 1
-
-    count_annotated_relations = sum(count_annotated_relations_per_label[label] for label in list(count_annotated_relations_per_label.keys()))
-    count_predicted_relations = sum(count_predicted_relations_per_label[label] for label in list(count_annotated_relations_per_label.keys()))
-    count_true_positives = sum(count_true_positives_per_label[label] for label in list(count_annotated_relations_per_label.keys()))
-
-    micro_precision = count_true_positives / (count_predicted_relations + 1e-10)
-    micro_recall = count_true_positives / (count_annotated_relations + 1e-10)
-    micro_f1 = 2 * ((micro_precision * micro_recall) / (micro_precision + micro_recall + 1e-10))
-
-    precision, recall, f1 = 0, 0, 0
-    n = 0
-    for label in list(count_annotated_relations_per_label.keys()):
-        n += 1
-        current_precision = count_true_positives_per_label[label] / (count_predicted_relations_per_label[label] + 1e-10) 
-        current_recall = count_true_positives_per_label[label] / (count_annotated_relations_per_label[label] + 1e-10) 
-        
-        precision += current_precision
-        recall += current_recall
-        f1 += 2 * ((current_precision * current_recall) / (current_precision + current_recall + 1e-10))
-    
-    precision = precision / n
-    recall = recall / n
-    f1 = f1 / n
-
-    return precision, recall, f1, micro_precision, micro_recall, micro_f1
-
-
-
-def remove_duplicated_ternary_mention_relations(predictions: dict) -> None:
-    removed_count = 0
-    for pmid in list(predictions.keys()):
-        seen = set()
-        deduped = []
-        for rel in predictions[pmid]["ternary_mention_based_relations"]:
+        for rel in predictions[pmid]["mention_level_relations"]:
             key = (rel['subject_text_span'], rel["subject_label"], rel["predicate"], rel['object_text_span'], rel["object_label"])
             if key not in seen:
                 seen.add(key)
                 deduped.append(rel)
             else:
                 removed_count += 1
-        predictions[pmid]["ternary_mention_based_relations"] = deduped
-    
+        predictions[pmid]["mention_level_relations"] = deduped
+
     if removed_count > 0:
-        print(f"=== Removed {removed_count} duplicated ternary mention-based relations from predictions ===")
+        print(f"=== Removed {removed_count} duplicated mention-level relations from predictions ===")
     else:
-        #print("=== No duplicated ternary mention-based relations found in predictions ===")
+        #print("=== No duplicated mention-level relations found in predictions ===")
         pass
 
-def eval_submission_6_4_ternary_mention_RE(path):
+def eval_submission_mention_level_RE(path):
     try:
         with open(path, 'r', encoding='utf-8') as file:
             predictions = json.load(file)
     except OSError:
         raise OSError(f'Error in opening the specified json file: {path}')
 
-    # Remove duplicated ternary mention-based relations
-    remove_duplicated_ternary_mention_relations(predictions)
-    
-    ground_truth_ternary_mention_RE = dict()
+    # Remove duplicated mention-level relations
+    remove_duplicated_mention_level_relations(predictions)
+
+    ground_truth_mention_level_RE = dict()
     count_annotated_relations_per_label = {}
 
     for pmid, article in ground_truth.items():
-        if pmid not in ground_truth_ternary_mention_RE:
-            ground_truth_ternary_mention_RE[pmid] = []
-        for relation in article['ternary_mention_based_relations']:
+        if pmid not in ground_truth_mention_level_RE:
+            ground_truth_mention_level_RE[pmid] = []
+        for relation in article['mention_level_relations']:
             subject_text_span = str(relation["subject_text_span"])
             subject_label = str(relation["subject_label"])
             predicate = str(relation["predicate"])
@@ -508,8 +373,7 @@ def eval_submission_6_4_ternary_mention_RE(path):
             object_label = str(relation["object_label"]) 
 
             entry = (subject_text_span, subject_label, predicate, object_text_span, object_label)
-            ground_truth_ternary_mention_RE[pmid].append(entry)
-
+            ground_truth_mention_level_RE[pmid].append(entry)
             label = (subject_label, predicate, object_label)
             if label not in count_annotated_relations_per_label:
                 count_annotated_relations_per_label[label] = 0
@@ -520,10 +384,10 @@ def eval_submission_6_4_ternary_mention_RE(path):
     
     for pmid in predictions.keys():
         try:
-            relations = predictions[pmid]['ternary_mention_based_relations']
+            relations = predictions[pmid]['mention_level_relations']
         except KeyError:
-            raise KeyError(f'{pmid} - Not able to find field \"ternary_mention_based_relations\" within article')
-        
+            raise KeyError(f'{pmid} - Not able to find field \"mention_level_relations\" within article')
+
         for relation in relations:
             try:
                 subject_text_span = str(relation["subject_text_span"])
@@ -549,7 +413,7 @@ def eval_submission_6_4_ternary_mention_RE(path):
             if label in count_predicted_relations_per_label:
                 count_predicted_relations_per_label[label] += 1
             
-            if entry in ground_truth_ternary_mention_RE[pmid]:
+            if entry in ground_truth_mention_level_RE[pmid]:
                 count_true_positives_per_label[label] += 1
     
     count_annotated_relations = sum(count_annotated_relations_per_label[label] for label in list(count_annotated_relations_per_label.keys()))
@@ -578,12 +442,124 @@ def eval_submission_6_4_ternary_mention_RE(path):
     return precision, recall, f1, micro_precision, micro_recall, micro_f1
 
 
+def remove_duplicated_concept_level_relations(predictions: dict) -> None:
+    removed_count = 0
+    for pmid in list(predictions.keys()):
+        seen = set()
+        deduped = []
+        for rel in predictions[pmid]["concept_level_relations"]:
+            key = (rel['subject_uri'], rel["subject_label"], rel["predicate"], rel['object_uri'], rel["object_label"])
+            if key not in seen:
+                seen.add(key)
+                deduped.append(rel)
+            else:
+                removed_count += 1
+        predictions[pmid]["concept_level_relations"] = deduped
+
+    if removed_count > 0:
+        print(f"=== Removed {removed_count} duplicated concept-level relations from predictions ===")
+    else:
+        #print("=== No duplicated concept-level relations found in predictions ===")
+        pass
+
+def eval_submission_concept_level_RE(path):
+    try:
+        with open(path, 'r', encoding='utf-8') as file:
+            predictions = json.load(file)
+    except OSError:
+        raise OSError(f'Error in opening the specified json file: {path}')
+
+    # Remove duplicated concept-level relations
+    remove_duplicated_concept_level_relations(predictions)
+
+    ground_truth_concept_level_RE = dict()
+    count_annotated_relations_per_label = {}
+
+    for pmid, article in ground_truth.items():
+        if pmid not in ground_truth_concept_level_RE:
+            ground_truth_concept_level_RE[pmid] = []
+        for relation in article['concept_level_relations']:
+            subject_uri = str(relation["subject_uri"])
+            subject_label = str(relation["subject_label"])
+            predicate = str(relation["predicate"])
+            object_uri = str(relation["object_uri"])
+            object_label = str(relation["object_label"])
+
+            entry = (subject_uri, subject_label, predicate, object_uri, object_label)
+            ground_truth_concept_level_RE[pmid].append(entry)
+            label = (subject_label, predicate, object_label)
+            if label not in count_annotated_relations_per_label:
+                count_annotated_relations_per_label[label] = 0
+            count_annotated_relations_per_label[label] += 1
+
+    count_predicted_relations_per_label = {label: 0 for label in list(count_annotated_relations_per_label.keys())}
+    count_true_positives_per_label = {label: 0 for label in list(count_annotated_relations_per_label.keys())}
+    
+    for pmid in predictions.keys():
+        try:
+            relations = predictions[pmid]['concept_level_relations']
+        except KeyError:
+            raise KeyError(f'{pmid} - Not able to find field \"concept_level_relations\" within article')
+
+        for relation in relations:
+            try:
+                subject_uri = str(relation["subject_uri"])
+                subject_label = str(relation["subject_label"])
+                predicate = str(relation["predicate"])
+                object_uri = str(relation["object_uri"])
+                object_label = str(relation["object_label"]) 
+            except KeyError:
+                raise KeyError(f'{pmid} - Not able to find one or more of the expected fields for relation: {relation}')
+            
+            if subject_label not in LEGAL_ENTITY_LABELS:
+                raise NameError(f'{pmid} - Illegal subject entity label {subject_label} for relation: {relation}')
+            
+            if object_label not in LEGAL_ENTITY_LABELS:
+                raise NameError(f'{pmid} - Illegal object entity label {object_label} for relation: {relation}')
+            
+            if predicate not in LEGAL_RELATION_LABELS:
+                raise NameError(f'{pmid} - Illegal predicate {predicate} for relation: {relation}')
+
+            entry = (subject_uri, subject_label, predicate, object_uri, object_label)
+            label = (subject_label, predicate, object_label)
+
+            if label in count_predicted_relations_per_label:
+                count_predicted_relations_per_label[label] += 1
+
+            if entry in ground_truth_concept_level_RE[pmid]:
+                count_true_positives_per_label[label] += 1
+    
+    count_annotated_relations = sum(count_annotated_relations_per_label[label] for label in list(count_annotated_relations_per_label.keys()))
+    count_predicted_relations = sum(count_predicted_relations_per_label[label] for label in list(count_annotated_relations_per_label.keys()))
+    count_true_positives = sum(count_true_positives_per_label[label] for label in list(count_annotated_relations_per_label.keys()))
+
+    micro_precision = count_true_positives / (count_predicted_relations + 1e-10)
+    micro_recall = count_true_positives / (count_annotated_relations + 1e-10)
+    micro_f1 = 2 * ((micro_precision * micro_recall) / (micro_precision + micro_recall + 1e-10))
+
+    precision, recall, f1 = 0, 0, 0
+    n = 0
+    for label in list(count_annotated_relations_per_label.keys()):
+        n += 1
+        current_precision = count_true_positives_per_label[label] / (count_predicted_relations_per_label[label] + 1e-10) 
+        current_recall = count_true_positives_per_label[label] / (count_annotated_relations_per_label[label] + 1e-10) 
+        
+        precision += current_precision
+        recall += current_recall
+        f1 += 2 * ((current_precision * current_recall) / (current_precision + current_recall + 1e-10))
+    
+    precision = precision / n
+    recall = recall / n
+    f1 = f1 / n
+
+    return precision, recall, f1, micro_precision, micro_recall, micro_f1
+
 if __name__ == '__main__':
     round_to_decimal_position = 4
 
-    if eval_6_1_NER:
-        precision, recall, f1, micro_precision, micro_recall, micro_f1 = eval_submission_6_1_NER(PREDICTIONS_PATH_6_1)
-        print("\n\n=== 6_1_NER ===")
+    if EVAL_NER:
+        precision, recall, f1, micro_precision, micro_recall, micro_f1 = eval_submission_NER(PREDICTIONS_PATH_NER)
+        print("\n\n=== NER ===")
         print(f"Macro-precision: {round(precision, round_to_decimal_position)}")
         print(f"Macro-recall: {round(recall, round_to_decimal_position)}")
         print(f"Macro-F1: {round(f1, round_to_decimal_position)}")
@@ -591,9 +567,9 @@ if __name__ == '__main__':
         print(f"Micro-recall: {round(micro_recall, round_to_decimal_position)}")
         print(f"Micro-F1: {round(micro_f1, round_to_decimal_position)}")
 
-    if eval_6_2_binary_tag_RE:
-        precision, recall, f1, micro_precision, micro_recall, micro_f1 = eval_submission_6_2_binary_tag_RE(PREDICTIONS_PATH_6_2)
-        print("\n\n=== 6_2_binary_tag_RE ===")
+    if EVAL_NERD:
+        precision, recall, f1, micro_precision, micro_recall, micro_f1 = eval_submission_NERD(PREDICTIONS_PATH_NERD)
+        print("\n\n=== NERD ===")
         print(f"Macro-precision: {round(precision, round_to_decimal_position)}")
         print(f"Macro-recall: {round(recall, round_to_decimal_position)}")
         print(f"Macro-F1: {round(f1, round_to_decimal_position)}")
@@ -601,9 +577,9 @@ if __name__ == '__main__':
         print(f"Micro-recall: {round(micro_recall, round_to_decimal_position)}")
         print(f"Micro-F1: {round(micro_f1, round_to_decimal_position)}")
 
-    if eval_6_3_ternary_tag_RE:
-        precision, recall, f1, micro_precision, micro_recall, micro_f1 = eval_submission_6_3_ternary_tag_RE(PREDICTIONS_PATH_6_3)
-        print("\n\n=== 6_3_ternary_tag_RE ===")
+    if  EVAL_MENTION_LEVEL_RE:
+        precision, recall, f1, micro_precision, micro_recall, micro_f1 = eval_submission_mention_level_RE(PREDICTIONS_PATH_MENTION_LEVEL_RE)
+        print("\n\n=== Mention-level RE ===")
         print(f"Macro-precision: {round(precision, round_to_decimal_position)}")
         print(f"Macro-recall: {round(recall, round_to_decimal_position)}")
         print(f"Macro-F1: {round(f1, round_to_decimal_position)}")
@@ -611,9 +587,9 @@ if __name__ == '__main__':
         print(f"Micro-recall: {round(micro_recall, round_to_decimal_position)}")
         print(f"Micro-F1: {round(micro_f1, round_to_decimal_position)}")
 
-    if eval_6_4_ternary_mention_RE:
-        precision, recall, f1, micro_precision, micro_recall, micro_f1 = eval_submission_6_4_ternary_mention_RE(PREDICTIONS_PATH_6_4)
-        print("\n\n=== 6_4_ternary_mention_RE ===")
+    if EVAL_CONCEPT_LEVEL_RE:
+        precision, recall, f1, micro_precision, micro_recall, micro_f1 = eval_submission_concept_level_RE(PREDICTIONS_PATH_CONCEPT_LEVEL_RE)
+        print("\n\n=== Concept-level RE ===")
         print(f"Macro-precision: {round(precision, round_to_decimal_position)}")
         print(f"Macro-recall: {round(recall, round_to_decimal_position)}")
         print(f"Macro-F1: {round(f1, round_to_decimal_position)}")
